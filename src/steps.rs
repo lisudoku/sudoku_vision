@@ -1,6 +1,7 @@
 use std::collections::HashSet;
-use lisudoku_solver::types::{SolutionStep, Rule, CellPosition};
+use lisudoku_solver::{solver::logical::techniques::TechniqueKind, types::{CellPosition, SolutionStep}};
 use lisudoku_ocr::CellCandidates;
+use crate::LISUDOKU_BASE_URL;
 
 #[allow(unused)]
 pub fn compute_steps_text(steps: Vec<SolutionStep>, candidates: Vec<CellCandidates>) -> String {
@@ -27,30 +28,35 @@ fn filter_relevant_steps(steps: Vec<SolutionStep>, candidates_list: Vec<CellCand
   for CellCandidates { cell, values } in candidates_list {
     candidates[cell.row][cell.col] = values.iter().cloned().collect();
   }
-  steps.into_iter().filter(|step| !is_redundand_step(step, &candidates)).collect()
+  steps.into_iter().filter(|step| !is_redundant_step(step, &candidates)).collect()
 }
 
-fn is_redundand_step(step: &SolutionStep, candidates: &Vec<Vec<HashSet<u32>>>) -> bool {
-  match step.rule {
-    Rule::Candidates => true,
-    Rule::HiddenSingle | Rule::NakedSingle | Rule::Thermo => false,
-    Rule::HiddenPairs | Rule::HiddenTriples => {
+fn is_redundant_step(step: &SolutionStep, candidates: &Vec<Vec<HashSet<u32>>>) -> bool {
+  match step.technique_kind {
+    TechniqueKind::CandidateInitialization => true,
+    TechniqueKind::HiddenSingle | TechniqueKind::NakedSingle | TechniqueKind::ThermoNakedSingle => false,
+    TechniqueKind::HiddenPair | TechniqueKind::HiddenTriple => {
       cells_only_contain_candidates(&step.cells, &step.values, candidates)
     },
-    Rule::XYWing => {
+    TechniqueKind::XYWing => {
       let z_value = step.values[2];
       cells_do_not_contain_candidates(&step.affected_cells, &vec![ z_value ], candidates)
     },
-    Rule::CommonPeerEliminationKropki => {
+    TechniqueKind::KropkiCommonPeerElimination => {
       cells_do_not_contain_set(&step.affected_cells, &step.values, candidates)
     },
-    Rule::XWing | Rule::ThermoCandidates | Rule::KillerCandidates |
-      Rule::Killer45 | Rule::Kropki | Rule::KropkiChainCandidates | Rule::TopBottomCandidates | 
-      Rule::CommonPeerElimination | Rule::Swordfish | Rule::TurbotFish |
-      Rule::NakedPairs | Rule::NakedTriples |
-      Rule::LockedCandidatesPairs | Rule::LockedCandidatesTriples | Rule::EmptyRectangles => {
+    TechniqueKind::XWing | TechniqueKind::ThermoCandidateUpdate | TechniqueKind::KillerCandidateUpdate |
+      TechniqueKind::Killer45 | TechniqueKind::KropkiPairCandidateUpdate | TechniqueKind::KropkiChainCandidateUpdate | TechniqueKind::TopBottomCandidateUpdate |
+      TechniqueKind::CommonPeerElimination | TechniqueKind::TurbotFish |
+      TechniqueKind::NakedPair | TechniqueKind::NakedTriple |
+      TechniqueKind::LockedCandidatePair | TechniqueKind::LockedCandidateTriple | TechniqueKind::EmptyRectangle => {
         cells_do_not_contain_candidates(&step.affected_cells, &step.values, candidates)
     },
+    // TODO: should probably improve these
+    TechniqueKind::AdhocNakedSet | TechniqueKind::ArrowCandidateUpdate | TechniqueKind::RenbanCandidateUpdate |
+      TechniqueKind::PalindromeValue | TechniqueKind::PalindromeCandidateUpdate | TechniqueKind::ArrowAdvancedCandidateUpdate |
+      TechniqueKind::KropkiAdvancedCandidateUpdate | TechniqueKind::ArrowCommonPeerElimination |
+      TechniqueKind::NishioForcingChain => false,
   }
 }
 
@@ -76,7 +82,7 @@ fn step_description(step: &SolutionStep) -> String {
   String::from(
     format!(
       "[{}]({}) {}",
-      rule_display(step.rule), rule_url(step.rule), step_details(step)
+      technique_kind_display(step.technique_kind), technique_kind_url(step.technique_kind), step_details(step)
     )
   )
 }
@@ -90,37 +96,37 @@ fn step_details(step: &SolutionStep) -> String {
   sorted_values.sort();
   let values = sorted_values.iter().map(|val| val.to_string()).collect::<Vec<String>>().join(", ");
 
-  match step.rule {
-    Rule::HiddenSingle => {
+  match step.technique_kind {
+    TechniqueKind::HiddenSingle => {
       format!(">!{}!< in >!{}!< on cell >!{}!<", step.values[0], step.areas[0].to_string(), step.cells[0].to_string())
     },
-    Rule::NakedSingle => {
+    TechniqueKind::NakedSingle => {
       format!(">!{}!< on cell >!{}!<", step.values[0], step.cells[0].to_string())
     },
-    Rule::HiddenPairs | Rule::HiddenTriples => {
+    TechniqueKind::HiddenPair | TechniqueKind::HiddenTriple => {
       format!("of >!{}!< in >!{}!<", values, step.areas[0].to_string())
     },
-    Rule::XWing => {
+    TechniqueKind::XWing => {
       format!(
         " on cells >!{} ({} and {})!< removes >!{} from {} ({} and {})!<",
         cells, area_displays[0], area_displays[1], values, affected_cells,
         area_displays[2], area_displays[3]
       )
     },
-    Rule::XYWing => {
+    TechniqueKind::XYWing => {
       let z_value = step.values[2];
       format!(
         "of >!{}!< with pivot at >!{}!< and pincers at >!{} and {}!< which removes >!{}!< from >!{}!<",
         values, cell_displays[0], cell_displays[1], cell_displays[2], z_value, affected_cells
       )
     },
-    Rule::CommonPeerElimination => {
+    TechniqueKind::CommonPeerElimination => {
       format!(
         " to remove value >!{}!< from >!{}<! because it would eliminate it as candidate from >!{} (cells {})!<",
         values, affected_cells, step.areas[0].to_string(), cells
       )
     },
-    Rule::TurbotFish => {
+    TechniqueKind::TurbotFish => {
       format!(
         " on strong links >!{}-{}!< and >!{}-{}!<. Because >!{} and {}!< see each other, at least one \
         of >!{} and {}!< will be >!{}!<, so remove >!{} from cells {}!<",
@@ -129,72 +135,82 @@ fn step_details(step: &SolutionStep) -> String {
         values, values, affected_cells
       )
     },
-    Rule::NakedPairs | Rule::NakedTriples => {
+    TechniqueKind::NakedPair | TechniqueKind::NakedTriple => {
       format!(
         "of >!{}!< in >!{}!< removes >!{} from {}!<",
         values, step.areas[0].to_string(), values, affected_cells,
       )
     },
-    Rule::LockedCandidatesPairs | Rule::LockedCandidatesTriples => {
+    TechniqueKind::LockedCandidatePair | TechniqueKind::LockedCandidateTriple => {
       format!(
         ">!({})!< >!{} in {}!< removes >!{}!< from >!{}!<",
         values, step.areas[0].to_string(), step.areas[1].to_string(), values, affected_cells,
       )
     },
-    Rule::EmptyRectangles => {
+    TechniqueKind::EmptyRectangle => {
       format!(
         "in >!{}!< that sees strong link >!{}-{}!< to remove >!{}!< from >!{}!<",
         step.areas[0].to_string(), cell_displays[0], cell_displays[1], values, affected_cells
       )
     },
-    Rule::Candidates | Rule::Thermo | Rule::ThermoCandidates | Rule::KillerCandidates |
-      Rule::Killer45 | Rule::Kropki | Rule::KropkiChainCandidates | Rule::TopBottomCandidates | 
-      Rule::CommonPeerEliminationKropki | Rule::Swordfish => unimplemented!(),
+    TechniqueKind::CandidateInitialization | TechniqueKind::ThermoNakedSingle | TechniqueKind::ThermoCandidateUpdate | TechniqueKind::KillerCandidateUpdate |
+      TechniqueKind::Killer45 | TechniqueKind::KropkiPairCandidateUpdate | TechniqueKind::KropkiChainCandidateUpdate | TechniqueKind::TopBottomCandidateUpdate |
+      TechniqueKind::KropkiCommonPeerElimination => unimplemented!(),
+    TechniqueKind::AdhocNakedSet | TechniqueKind::ArrowCandidateUpdate | TechniqueKind::RenbanCandidateUpdate |
+      TechniqueKind::PalindromeValue | TechniqueKind::PalindromeCandidateUpdate | TechniqueKind::ArrowAdvancedCandidateUpdate |
+      TechniqueKind::KropkiAdvancedCandidateUpdate | TechniqueKind::ArrowCommonPeerElimination |
+      TechniqueKind::NishioForcingChain => unimplemented!(),
   }
 }
 
-fn rule_display(rule: Rule) -> String {
-  let s = match rule {
-    Rule::NakedSingle => "Naked Single",
-    Rule::HiddenSingle => "Hidden Single",
-    Rule::LockedCandidatesPairs => "Box-Line Reduction",
-    Rule::NakedPairs => "Naked Pair",
-    Rule::HiddenPairs => "Hidden Pair",
-    Rule::CommonPeerElimination => "Common Peer Elimination",
-    Rule::LockedCandidatesTriples => "Box-Line Reduction",
-    Rule::NakedTriples => "Naked Triple",
-    Rule::HiddenTriples => "Hidden Triple",
-    Rule::XWing => "X-Wing",
-    Rule::XYWing => "XY-Wing",
-    Rule::Swordfish => "Swordfish",
-    Rule::TurbotFish => "Turbot Fish",
-    Rule::EmptyRectangles => "Empty Rectangle",
-    Rule::Candidates | Rule::Thermo | Rule::ThermoCandidates | Rule::KillerCandidates | Rule::Killer45 | Rule::Kropki |
-      Rule::KropkiChainCandidates | Rule::TopBottomCandidates | 
-      Rule::CommonPeerEliminationKropki => unimplemented!(),
+fn technique_kind_display(technique_kind: TechniqueKind) -> String {
+  let s = match technique_kind {
+    TechniqueKind::NakedSingle => "Naked Single",
+    TechniqueKind::HiddenSingle => "Hidden Single",
+    TechniqueKind::LockedCandidatePair => "Box-Line Reduction",
+    TechniqueKind::NakedPair => "Naked Pair",
+    TechniqueKind::HiddenPair => "Hidden Pair",
+    TechniqueKind::CommonPeerElimination => "Common Peer Elimination",
+    TechniqueKind::LockedCandidateTriple => "Box-Line Reduction",
+    TechniqueKind::NakedTriple => "Naked Triple",
+    TechniqueKind::HiddenTriple => "Hidden Triple",
+    TechniqueKind::XWing => "X-Wing",
+    TechniqueKind::XYWing => "XY-Wing",
+    TechniqueKind::TurbotFish => "Turbot Fish",
+    TechniqueKind::EmptyRectangle => "Empty Rectangle",
+    TechniqueKind::CandidateInitialization | TechniqueKind::ThermoNakedSingle | TechniqueKind::ThermoCandidateUpdate | TechniqueKind::KillerCandidateUpdate | TechniqueKind::Killer45 | TechniqueKind::KropkiPairCandidateUpdate |
+      TechniqueKind::KropkiChainCandidateUpdate | TechniqueKind::TopBottomCandidateUpdate |
+      TechniqueKind::KropkiCommonPeerElimination => unimplemented!(),
+    TechniqueKind::AdhocNakedSet | TechniqueKind::ArrowCandidateUpdate | TechniqueKind::RenbanCandidateUpdate |
+      TechniqueKind::PalindromeValue | TechniqueKind::PalindromeCandidateUpdate | TechniqueKind::ArrowAdvancedCandidateUpdate |
+      TechniqueKind::KropkiAdvancedCandidateUpdate | TechniqueKind::ArrowCommonPeerElimination |
+      TechniqueKind::NishioForcingChain => unimplemented!(),
   };
   String::from(s)
 }
 
-fn rule_url(rule: Rule) -> String {
-  let url = match rule {
-    Rule::NakedSingle => "https://hodoku.sourceforge.net/en/tech_singles.php#n1",
-    Rule::HiddenSingle => "https://hodoku.sourceforge.net/en/tech_singles.php#h1",
-    Rule::LockedCandidatesPairs => "https://hodoku.sourceforge.net/en/tech_intersections.php",
-    Rule::NakedPairs => "https://hodoku.sourceforge.net/en/tech_naked.php#n2",
-    Rule::HiddenPairs => "https://hodoku.sourceforge.net/en/tech_hidden.php#h2",
-    Rule::CommonPeerElimination => "https://lisudoku.xyz/learn#CommonPeerElimination",
-    Rule::LockedCandidatesTriples => "https://hodoku.sourceforge.net/en/tech_intersections.php",
-    Rule::NakedTriples => "https://hodoku.sourceforge.net/en/tech_naked.php#n3",
-    Rule::HiddenTriples => "https://hodoku.sourceforge.net/en/tech_hidden.php#h3",
-    Rule::XWing => "https://hodoku.sourceforge.net/en/tech_fishb.php#bf2",
-    Rule::XYWing => "https://hodoku.sourceforge.net/en/tech_wings.php#xy",
-    Rule::Swordfish => "https://hodoku.sourceforge.net/en/tech_fishb.php#bf3",
-    Rule::TurbotFish => "https://hodoku.sourceforge.net/en/tech_sdp.php#tf",
-    Rule::EmptyRectangles => "https://hodoku.sourceforge.net/en/tech_sdp.php#er",
-    Rule::Candidates | Rule::Thermo | Rule::ThermoCandidates | Rule::KillerCandidates | Rule::Killer45 | Rule::Kropki |
-      Rule::KropkiChainCandidates | Rule::TopBottomCandidates | 
-      Rule::CommonPeerEliminationKropki => unimplemented!(),
+fn technique_kind_url(technique_kind: TechniqueKind) -> String {
+  let url = match technique_kind {
+    TechniqueKind::NakedSingle => "https://hodoku.sourceforge.net/en/tech_singles.php#n1",
+    TechniqueKind::HiddenSingle => "https://hodoku.sourceforge.net/en/tech_singles.php#h1",
+    TechniqueKind::LockedCandidatePair => "https://hodoku.sourceforge.net/en/tech_intersections.php",
+    TechniqueKind::NakedPair => "https://hodoku.sourceforge.net/en/tech_naked.php#n2",
+    TechniqueKind::HiddenPair => "https://hodoku.sourceforge.net/en/tech_hidden.php#h2",
+    TechniqueKind::CommonPeerElimination => &format!("{}/learn#CommonPeerElimination", LISUDOKU_BASE_URL),
+    TechniqueKind::LockedCandidateTriple => "https://hodoku.sourceforge.net/en/tech_intersections.php",
+    TechniqueKind::NakedTriple => "https://hodoku.sourceforge.net/en/tech_naked.php#n3",
+    TechniqueKind::HiddenTriple => "https://hodoku.sourceforge.net/en/tech_hidden.php#h3",
+    TechniqueKind::XWing => "https://hodoku.sourceforge.net/en/tech_fishb.php#bf2",
+    TechniqueKind::XYWing => "https://hodoku.sourceforge.net/en/tech_wings.php#xy",
+    TechniqueKind::TurbotFish => "https://hodoku.sourceforge.net/en/tech_sdp.php#tf",
+    TechniqueKind::EmptyRectangle => "https://hodoku.sourceforge.net/en/tech_sdp.php#er",
+    TechniqueKind::CandidateInitialization | TechniqueKind::ThermoNakedSingle | TechniqueKind::ThermoCandidateUpdate | TechniqueKind::KillerCandidateUpdate | TechniqueKind::Killer45 | TechniqueKind::KropkiPairCandidateUpdate |
+      TechniqueKind::KropkiChainCandidateUpdate | TechniqueKind::TopBottomCandidateUpdate |
+      TechniqueKind::KropkiCommonPeerElimination => unimplemented!(),
+    TechniqueKind::AdhocNakedSet | TechniqueKind::ArrowCandidateUpdate | TechniqueKind::RenbanCandidateUpdate |
+      TechniqueKind::PalindromeValue | TechniqueKind::PalindromeCandidateUpdate | TechniqueKind::ArrowAdvancedCandidateUpdate |
+      TechniqueKind::KropkiAdvancedCandidateUpdate | TechniqueKind::ArrowCommonPeerElimination |
+      TechniqueKind::NishioForcingChain => unimplemented!(),
   };
   String::from(url)
 }

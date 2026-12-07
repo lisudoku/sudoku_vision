@@ -1,12 +1,12 @@
 use std::thread;
 use core::time::Duration;
 use std::{env, collections::HashSet};
+use bytes::Bytes;
 use chrono::{Utc, TimeZone};
-use lisudoku_ocr::{parse_image_from_bytes, OcrResult};
+use lisudoku_ocr::{OcrResult, ParseImageConfig, parse_image_from_bytes};
 use roux::{inbox::InboxData, response::BasicThing, submission::SubmissionData, util::FeedOption, Me, Reddit, Subreddit, User};
-use warp::hyper::body::Bytes;
 use byte_unit::Byte;
-use lisudoku_solver::types::SudokuConstraints;
+use crate::LISUDOKU_BASE_URL;
 
 const USERNAME: &str = "sudoku-solver-bot";
 const SUBREDDIT_DEFAULT: &str = "testingground4bots";
@@ -14,7 +14,6 @@ const POST_FLAIR_DEFAULT: &str = "Question";
 const USER_AGENT: &str = "linux::roux:v2.2.5 (by /u/sudoku-solver-bot)";
 const POST_COUNT_DEFAULT: u32 = 10;
 const BOT_COMMENT_HISTORY_LIMIT_DEFAULT: u32 = 15;
-const LISUDOKU_BASE_URL: &str = "https://lisudoku.xyz";
 
 pub async fn process_post(post: &SubmissionData) -> Result<String, Box<dyn std::error::Error>> {
   println!("=============================\nProcessing post {}", post.title);
@@ -33,8 +32,8 @@ pub async fn process_post(post: &SubmissionData) -> Result<String, Box<dyn std::
   }
 
   println!("Parsing image");
-  let ocr_result = match parse_image_from_bytes(&image_data, true) {
-    Ok(res) => res,
+  let ocr_result = match parse_image_from_bytes(image_data, ParseImageConfig{ check_candidates: false, check_kropki: false }).result {
+    Ok(ocr_result) => ocr_result,
     Err(_) => return Ok("Couldn't find a sudoku grid in this image.".to_string()),
   };
 
@@ -48,8 +47,9 @@ pub async fn process_post(post: &SubmissionData) -> Result<String, Box<dyn std::
 }
 
 fn compute_comment_text(ocr_result: OcrResult) -> Result<String, Box<dyn std::error::Error>> {
-  let constraints = SudokuConstraints::new(9, ocr_result.given_digits);
-  let import_data = constraints.to_lz_string();
+  let constraints = ocr_result.constraints;
+  // TODO: Can add back constraints.to_lz_string() if important
+  let import_data = constraints.to_import_string();
   let lisudoku_play_url = format!("{}/e?import={}", LISUDOKU_BASE_URL, import_data);
 
   println!("Grid:\n{}", constraints.to_grid_string());

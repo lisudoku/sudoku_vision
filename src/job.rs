@@ -1,5 +1,6 @@
 use crate::reddit::{fetch_relevant_mentions, init_reddit_client, process_mention};
 
+#[allow(dead_code)]
 pub async fn run_scheduler(job_interval: u64) {
   loop {
     println!(">>>>>>>>>> Running job");

@@ -17,6 +17,18 @@ ENV variables
 * `REDDIT_CLIENT_ID`, `REDDIT_CLIENT_SECRET`, `REDDIT_PASSWORD` = reddit auth
 -->
 
+## Running locally
+
+`cargo run`
+
+Assuming there is an `image.png` in the root folder, testing image parsing can be done by running
+
+```
+curl -X POST http://localhost:8080/parse_sudoku_image \
+  -F "file_content=@image.png" \
+  -F "check_candidates=true" # optional
+```
+
 ## Contribute
 
 Join the [discord server](https://discord.gg/SGV8TQVSeT).
