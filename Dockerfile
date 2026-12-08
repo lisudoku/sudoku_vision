@@ -1,7 +1,7 @@
 # OpenCV and other dependencies
 ARG BUILD_PACKAGES="clang libclang-dev libopencv-dev libleptonica-dev libtesseract-dev"
 
-FROM rust:1.80-bookworm as builder
+FROM rust:1.97.1-bookworm as builder
 
 # Install dependencies
 ARG BUILD_PACKAGES
